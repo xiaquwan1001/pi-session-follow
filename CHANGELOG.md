@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 — 2026-12-06
 
 - 修：只读跟随浮层按 Esc / Ctrl+C / 输入 `/quit` 退出时 `done is not defined` 崩溃——工厂签名补回 pi 的
   第 4 个参数 `done`（拆包时漏接），并让 `done()` 只调用一次。回归测试覆盖三种退出方式。

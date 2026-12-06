@@ -1,6 +1,6 @@
 {
   "name": "pi-session-follow",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read-only follow for a pi session written by another process: incremental JSONL tail, current-branch transcript, and text overlay that forwards input via pi-mailbox (never writes the session).",
   "type": "module",
   "pi": {
