@@ -49,7 +49,7 @@
     "url": "https://github.com/xiaquwan1001/pi-session-follow/issues"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node test/follow.test.mjs && (node test/overlay.test.mjs || [ $? -eq 77 ])"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",

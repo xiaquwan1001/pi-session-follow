@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- 测试脚本接受 overlay 用例的 77（缺 pi-tui 时诚实 SKIP），CI 裸机不再因此假红。
 - 新增 `.github/workflows/ci.yml`（`npm test`）。
 
 ## 0.1.0 — 2026-12-06
