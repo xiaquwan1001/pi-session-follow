@@ -263,6 +263,144 @@ test("mailboxRoot：PI_MAILBOX_DIR 优先、~ 展开；默认 home", () => {
   }
 });
 
+// —— §2.3 ① 分块读：一次 readSync 不超过 64 KiB（大文件不再一次吃掉整个增量）——
+// 计数包装：调用期间记录每次 fs.readSync 的 (length, position)。
+const withReadSyncSpy = (fn) => {
+  const real = fs.readSync;
+  const calls = [];
+  fs.readSync = function spy(fd, buffer, offset, length, position) {
+    calls.push({ length, position });
+    return real.call(this, fd, buffer, offset, length, position);
+  };
+  try {
+    return { calls, result: fn() };
+  } finally {
+    fs.readSync = real;
+  }
+};
+
+test("增量读分块：大文件单次 readSync ≤ 64 KiB，小追加只读那点增量", () => {
+  const bigFile = path.join(root, "big.jsonl");
+  const total = 3000;
+  const rows = [JSON.stringify(header)];
+  for (let i = 1; i <= total; i += 1) {
+    rows.push(JSON.stringify(entry(`g${i}`, i === 1 ? null : `g${i - 1}`, user("x".repeat(80)))));
+  }
+  fs.writeFileSync(bigFile, `${rows.join("\n")}\n`);
+  assert.ok(fs.statSync(bigFile).size > 4 * 65536, "样本要够大（> 4 个分块）");
+
+  const opts = { maxEntries: total + 1 }; // 本用例只看分块，不撞 entries 窗口
+  const first = withReadSyncSpy(() => readSessionDelta(bigFile, null, opts));
+  assert.equal(first.result.entries.length, total + 1);
+  assert.ok(first.calls.length >= 4, `应分多块读，实际 ${first.calls.length} 次`);
+  const maxRead = Math.max(...first.calls.map((c) => c.length));
+  assert.ok(maxRead <= 64 * 1024, `单次读 ${maxRead} 字节 > 64 KiB`);
+  assert.equal(activeBranch(first.result.entries).at(-1).id, `g${total}`);
+
+  // 阴性控制：只追加一行 ⇒ 只读那一行的字节数（不是把整个文件再读一遍）
+  const tail = `${JSON.stringify(entry(`g${total + 1}`, `g${total}`, user("尾巴")))}\n`;
+  fs.appendFileSync(bigFile, tail);
+  const second = withReadSyncSpy(() => readSessionDelta(bigFile, first.result, opts));
+  assert.equal(second.result.reset, false, "纯追加不该 reset");
+  assert.equal(second.result.entries.at(-1).id, `g${total + 1}`);
+  const body = second.calls.filter((c) => c.position !== 0); // position=0 是 4 KiB 头部指纹
+  assert.deepEqual(body, [{ length: Buffer.byteLength(tail), position: first.result.size }]);
+});
+
+test("半行跨块/跨轮：超过一个分块的单行，等到换行才被消费", () => {
+  const file = path.join(root, "longline.jsonl");
+  fs.writeFileSync(file, `${JSON.stringify(header)}\n`);
+  const first = readSessionDelta(file, null);
+  const long = JSON.stringify(entry("L1", null, user("长".repeat(70_000))));
+  assert.ok(Buffer.byteLength(long) > 3 * 65536, "这一行要横跨多个分块");
+  fs.appendFileSync(file, long); // 没有换行 ⇒ 本轮一条都不吃
+  const second = readSessionDelta(file, first);
+  assert.equal(second.entries.length, 1, "没有换行就不该解析");
+  assert.equal(second.size, first.size, "size 不能越过半截行");
+  fs.appendFileSync(file, "\n");
+  const third = readSessionDelta(file, second);
+  assert.equal(third.entries.length, 2);
+  assert.equal(third.entries.at(-1).id, "L1");
+  assert.equal(third.entries.at(-1).message.content.length, 70_000, "跨块拼回来的行不能缺字节");
+  assert.equal(third.size, fs.statSync(file).size);
+});
+
+// —— §2.3 ③ 等大原地重写：只看 (ino, size 变小) 抓不住，靠首 4 KiB 指纹 ——
+test("等大原地重写：头部指纹变了就 reset（纯追加不 reset）", () => {
+  const file = path.join(root, "rewrite.jsonl");
+  const one = `${JSON.stringify(header)}\n${JSON.stringify(entry("r1", null, user("原始内容")))}`;
+  fs.writeFileSync(file, one);
+  const first = readSessionDelta(file, null);
+  const ino = fs.statSync(file).ino;
+
+  // 阴性控制：变大且头部不变（追加式重写）⇒ 不 reset
+  const appended = `${one}\n${JSON.stringify(entry("r2", "r1", user("追加")))}\n`;
+  fs.writeFileSync(file, appended);
+  const second = readSessionDelta(file, first);
+  assert.equal(second.reset, false);
+  assert.deepEqual(
+    second.entries.map((e) => e.id),
+    ["sess-1", "r1", "r2"],
+  );
+
+  // 阳性：同样 ino、同样字节数，但首 4 KiB 被改写 ⇒ 必须 reset
+  const rewritten = appended.replace("原始内容", "篡改内容");
+  assert.equal(Buffer.byteLength(rewritten), Buffer.byteLength(appended), "重写必须等长");
+  fs.writeFileSync(file, rewritten);
+  assert.equal(fs.statSync(file).ino, ino, "ino 不变才是原地重写");
+  const third = readSessionDelta(file, second);
+  assert.equal(third.reset, true, "等大原地重写没被识别");
+  assert.match(third.entries[1].message.content, /篡改内容/);
+  assert.equal(third.entries.length, 3, "reset 后不能残留上一轮的条目");
+});
+
+// —— §2.3 ② entries 有界 + id→parent 索引 ——
+test("entries 有界：只留末 N 条，带索引仍能回溯整条分支", () => {
+  const file = path.join(root, "bounded.jsonl");
+  const total = 2100;
+  const rows = [JSON.stringify(header)];
+  for (let i = 1; i <= total; i += 1) {
+    rows.push(JSON.stringify(entry(`n${i}`, i === 1 ? null : `n${i - 1}`, user(`第 ${i} 条`))));
+  }
+  fs.writeFileSync(file, `${rows.join("\n")}\n`);
+
+  const state = readSessionDelta(file, null);
+  assert.equal(state.entries.length, 2000, "默认只留末 2000 条");
+  assert.equal(state.entries[0].id, "n101");
+  assert.equal(state.entries.at(-1).id, "n2100");
+  assert.ok(state.index instanceof Map, "要带 id→parentId 索引");
+
+  // 阳性：带索引回溯 ⇒ 整条链完整（被裁掉的祖先用 evicted 占位）
+  const branch = activeBranch(state.entries, state.index);
+  assert.equal(branch.length, total);
+  assert.equal(branch[0].id, "n1");
+  assert.equal(branch[0].parentId, null);
+  assert.equal(branch.at(-1).id, "n2100");
+  assert.equal(branch.filter((e) => e.evicted).length, 100);
+  assert.equal(transcriptLines(branch).length, 400, "占位不进渲染（只剩渲染窗口里的 400 条）");
+
+  // 阴性控制：不给索引就只能在窗口边缘停下（这正是索引要防的丢链）
+  const naive = activeBranch(state.entries);
+  assert.equal(naive.length, 2000);
+  assert.equal(naive[0].id, "n101");
+
+  // maxEntries 可经 opts 覆盖
+  const small = readSessionDelta(file, null, { maxEntries: 50 });
+  assert.equal(small.entries.length, 50);
+  assert.equal(small.entries[0].id, "n2051");
+  assert.equal(activeBranch(small.entries, small.index).length, total);
+
+  // 跨轮：追加后窗口仍 2000 条，索引沿用 ⇒ 链仍到根
+  let prev = state;
+  for (let i = total + 1; i <= total + 5; i += 1) {
+    fs.appendFileSync(file, `${JSON.stringify(entry(`n${i}`, `n${i - 1}`, user(`第 ${i} 条`)))}\n`);
+    prev = readSessionDelta(file, prev);
+  }
+  assert.equal(prev.entries.length, 2000, "增量后仍受 N 限制");
+  assert.equal(activeBranch(prev.entries, prev.index).length, total + 5);
+  assert.equal(activeBranch(prev.entries, prev.index).at(-1).id, `n${total + 5}`);
+});
+
 fs.rmSync(root, { recursive: true, force: true });
 console.log(failures === 0 ? "FOLLOW: OK" : `FOLLOW: ${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);
