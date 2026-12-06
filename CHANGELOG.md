@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.0 — 2026-12-06
+
+从 `pi-session-lock` 0.6.x 拆出「只读跟随」能力（行为不变，包边界变了）：
+
+- `lib/read.js`：`readSessionDelta` / `activeBranch` / `transcriptLines` / `collapseToolRuns`
+  （原 `pi-session-lock/follow.mjs`）。
+- `lib/mailbox.js`：`mailboxRoot` / `readPresence` / `findPresenceBySession` / `sendToMailbox`。
+- `lib/overlay.js`：`createFollowOverlay({ tuiKit, sessionFile, ownerProvider, onSubmit, ... })`
+  （原 `extensions/session-lock.ts` 内嵌的浮层；tui 组件改为注入，便于单测）。
+- `extensions/follow.js`：独立 `/follow` 命令；`bin/pi-session-follow`。
+- `pi-session-lock` 的 `/session-lock-follow` 改为组合本包（命令名保留）。

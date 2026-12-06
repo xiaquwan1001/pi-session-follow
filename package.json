@@ -1,0 +1,66 @@
+{
+  "name": "pi-session-follow",
+  "version": "0.1.0",
+  "description": "Read-only follow for a pi session written by another process: incremental JSONL tail, current-branch transcript, and text overlay that forwards input via pi-mailbox (never writes the session).",
+  "type": "module",
+  "pi": {
+    "extensions": [
+      "./extensions/follow.js"
+    ]
+  },
+  "files": [
+    "lib/",
+    "extensions/",
+    "bin/",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": "./lib/index.js",
+    "./read": "./lib/read.js",
+    "./mailbox": "./lib/mailbox.js",
+    "./overlay": "./lib/overlay.js",
+    "./target": "./lib/target.js"
+  },
+  "bin": {
+    "pi-session-follow": "./bin/pi-session-follow"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "pi",
+    "pi-package",
+    "pi-coding-agent",
+    "session",
+    "follow",
+    "read-only",
+    "tui"
+  ],
+  "author": "xuqianhui",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/xiaquwan1001/pi-session-follow.git"
+  },
+  "homepage": "https://github.com/xiaquwan1001/pi-session-follow#readme",
+  "bugs": {
+    "url": "https://github.com/xiaquwan1001/pi-session-follow/issues"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    },
+    "@earendil-works/pi-tui": {
+      "optional": true
+    }
+  }
+}
