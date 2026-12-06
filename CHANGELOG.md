@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- 修：只读跟随浮层按 Esc / Ctrl+C / 输入 `/quit` 退出时 `done is not defined` 崩溃——工厂签名补回 pi 的
+  第 4 个参数 `done`（拆包时漏接），并让 `done()` 只调用一次。回归测试覆盖三种退出方式。
+
 - 测试脚本接受 overlay 用例的 77（缺 pi-tui 时诚实 SKIP），CI 裸机不再因此假红。
 - 新增 `.github/workflows/ci.yml`（`npm test`）。
 
