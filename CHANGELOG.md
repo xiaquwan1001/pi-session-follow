@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- 新增 `.github/workflows/ci.yml`（`npm test`）。
+
 ## 0.1.0 — 2026-12-06
 
 从 `pi-session-lock` 0.6.x 拆出「只读跟随」能力（行为不变，包边界变了）：
