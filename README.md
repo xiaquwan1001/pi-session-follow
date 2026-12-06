@@ -1,5 +1,8 @@
 # pi-session-follow
 
+> **本仓已归档（2026-12-06）**：源码与 git 历史已并入 monorepo `xiaquwan1001/pi-plugins`（路径 `pi-session-follow/`），本仓只读保留。npm 包仍独立发布：`pi-session-follow`。
+
+
 **只读跟随另一个进程正在写的 pi 会话**：增量 tail `session.jsonl`、还原当前分支、
 用 pi-tui 画一个文本浮层；输入经 `pi-mailbox` 转给持有者，**从不写被跟随的会话**。
 
